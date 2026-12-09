@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!src/
+!src/**
+!pyproject.toml
+!uv.lock
+**/__pycache__/

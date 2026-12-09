@@ -1,0 +1,32 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["chat:/data"]
+    environment:
+      CHAT_DB: /data/chat.sqlite
+      CHAT_SECURE_COOKIE: ${CHAT_SECURE_COOKIE:-true}
+      CHAT_CAPTCHA_SECRET: ${CHAT_CAPTCHA_SECRET:-}
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "landing_chat.run_worker"]
+    volumes: ["chat:/data"]
+    environment:
+      CHAT_DB: /data/chat.sqlite
+      CHAT_BOT_TOKEN: ${CHAT_BOT_TOKEN:?required}
+      CHAT_OWNER_ID: ${CHAT_OWNER_ID:?required}
+      CHAT_GROUP_ID: ${CHAT_GROUP_ID:?required}
+      CHAT_AMQP_URL: amqp://chat:${CHAT_RMQ_PASSWORD:?use a URL-safe password}@rabbitmq/
+  rabbitmq:
+    image: rabbitmq:4
+    restart: unless-stopped
+    volumes: ["broker:/var/lib/rabbitmq"]
+    environment:
+      RABBITMQ_DEFAULT_USER: chat
+      RABBITMQ_DEFAULT_PASS: ${CHAT_RMQ_PASSWORD:?required}
+    hostname: rabbitmq
+volumes:
+  chat:
+  broker:
