@@ -2,23 +2,23 @@
 
 import asyncio
 import os
-import tempfile
+from uuid import uuid4
 import unittest
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 from landing_chat.application.conversations import Conversations, OwnerUpdates
 from landing_chat.application.delivery import Delivery
 from landing_chat.domain.conversation import VisitorContact
 from landing_chat.infrastructure.rabbitmq import connect
-from landing_chat.infrastructure.sqlite import SQLiteStore
+from landing_chat.infrastructure.mongodb import MongoStore
 
 
 class QueueTest(unittest.IsolatedAsyncioTestCase):
     async def test_confirm_ack_and_stale_jobs(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        store = SQLiteStore(str(Path(directory.name) / "chat.sqlite"))
+        name = "test_broker_" + uuid4().hex
+        store = MongoStore(os.environ["CHAT_MONGO_URI"], name)
+        self.addCleanup(store.client.close)
+        self.addCleanup(store.client.drop_database, name)
         store.initialize()
         visitor = Conversations(store, AsyncMock())
         telegram = AsyncMock()

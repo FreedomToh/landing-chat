@@ -3,30 +3,53 @@ services:
     build: .
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["chat:/data"]
+    depends_on:
+      mongodb:
+        condition: service_healthy
     environment:
-      CHAT_DB: /data/chat.sqlite
+      CHAT_MONGO_URI: mongodb://mongodb:27017/landing_chat?replicaSet=rs0
       CHAT_SECURE_COOKIE: ${CHAT_SECURE_COOKIE:-true}
       CHAT_CAPTCHA_SECRET: ${CHAT_CAPTCHA_SECRET:-}
   worker:
     build: .
     restart: unless-stopped
     command: ["python", "-m", "landing_chat.run_worker"]
-    volumes: ["chat:/data"]
+    depends_on:
+      mongodb:
+        condition: service_healthy
     environment:
-      CHAT_DB: /data/chat.sqlite
+      CHAT_MONGO_URI: mongodb://mongodb:27017/landing_chat?replicaSet=rs0
       CHAT_BOT_TOKEN: ${CHAT_BOT_TOKEN:?required}
       CHAT_OWNER_ID: ${CHAT_OWNER_ID:?required}
       CHAT_GROUP_ID: ${CHAT_GROUP_ID:?required}
       CHAT_AMQP_URL: amqp://chat:${CHAT_RMQ_PASSWORD:?use a URL-safe password}@rabbitmq/
+  mongodb:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes: ["mongodb:/data/db"]
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { quit(db.hello().isWritablePrimary ? 0 : (rs.status(), 1)) } catch (e) { if (e.code === 94) rs.initiate({_id:'rs0',members:[{_id:0,host:'mongodb:27017'}]}); quit(1) }"
+      interval: 3s
+      timeout: 5s
+      retries: 40
   rabbitmq:
     image: rabbitmq:4
     restart: unless-stopped
     volumes: ["broker:/var/lib/rabbitmq"]
+    ports:
+      - "5672:5672"
     environment:
       RABBITMQ_DEFAULT_USER: chat
       RABBITMQ_DEFAULT_PASS: ${CHAT_RMQ_PASSWORD:?required}
     hostname: rabbitmq
 volumes:
-  chat:
+  mongodb:
   broker:

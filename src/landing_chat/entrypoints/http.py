@@ -37,12 +37,15 @@ class HistoryEntry(BaseModel):
     status: Literal["pending", "delivered"] | None
 
 
-def http_application(conversations, secure_cookie, initialize):
+def http_application(conversations, secure_cookie, initialize, close):
 
     @asynccontextmanager
     async def lifespan(app):
         initialize()
-        yield
+        try:
+            yield
+        finally:
+            close()
 
     app = FastAPI(lifespan=lifespan)
     cookie = "__Host-chat" if secure_cookie else "chat"

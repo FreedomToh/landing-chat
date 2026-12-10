@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Protocol
 
@@ -25,6 +26,7 @@ class Repository(Protocol):
 
 
 class Store(Protocol):
+    def run[T](self, operation: Callable[[Repository], T]) -> T: ...
     def transaction(self, write: bool = True) -> AbstractContextManager[Repository]: ...
 
 

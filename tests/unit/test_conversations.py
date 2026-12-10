@@ -15,6 +15,9 @@ class MemoryRepository:
         self.jobs = []
         self.counts = {}
 
+    def run(self, operation):
+        return operation(self)
+
     def transaction(self, write=True):
         return nullcontext(self)
 

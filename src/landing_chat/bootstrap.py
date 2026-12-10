@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from functools import partial
 
 from pydantic import SecretStr
@@ -11,14 +12,18 @@ from .entrypoints.amqp import process_queue
 from .entrypoints.http import http_application
 from .entrypoints.telegram import poll
 from .infrastructure.captcha import Turnstile
+from .infrastructure.mongodb import MongoStore
 from .infrastructure.rabbitmq import connect
-from .infrastructure.sqlite import SQLiteStore
 from .infrastructure.telegram import TelegramGateway
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CHAT_")
-    db: str = "chat.sqlite"
+    mongo_uri: SecretStr = SecretStr(
+        "mongodb://localhost:27017/landing_chat?replicaSet=rs0&directConnection=true"
+    )
     secure_cookie: bool = True
     captcha_secret: SecretStr = SecretStr("")
 
@@ -32,18 +37,23 @@ class WorkerSettings(Settings):
 
 def create_app(settings=None):
     settings = settings or Settings()
-    store = SQLiteStore(settings.db)
+    store = MongoStore(settings.mongo_uri.get_secret_value())
     conversations = Conversations(
         store, Turnstile(settings.captcha_secret.get_secret_value())
     )
-    return http_application(conversations, settings.secure_cookie, store.initialize)
+    return http_application(
+        conversations, settings.secure_cookie, store.initialize, store.client.close
+    )
 
 
 async def worker(retry):
+    logger.info("Starting worker")
     config = WorkerSettings()
-    store = SQLiteStore(config.db)
+    store = MongoStore(config.mongo_uri.get_secret_value())
     store.initialize()
+    logger.info("MongoDB ready; connecting to Telegram group_id=%s", config.group_id)
     async with Bot(config.bot_token.get_secret_value()) as bot:
+        logger.info("Telegram bot ready; starting polling and queue processing")
         owner = OwnerUpdates(store, config.owner_id, config.group_id)
         delivery = Delivery(
             store, TelegramGateway(bot, config.group_id), config.group_id

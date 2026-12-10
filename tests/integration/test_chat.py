@@ -1,6 +1,6 @@
-import tempfile
+import os
 import unittest
-from pathlib import Path
+from urllib.parse import urlsplit
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -8,16 +8,23 @@ from fastapi.testclient import TestClient
 from landing_chat.bootstrap import create_app, WorkerSettings
 from landing_chat.application.delivery import Delivery
 from landing_chat.application.conversations import OwnerUpdates
-from landing_chat.infrastructure.sqlite import SQLiteStore
+from landing_chat.infrastructure.mongodb import MongoStore
 from landing_chat.infrastructure.telegram import TelegramGateway
 
 
+@unittest.skipUnless(
+    os.getenv("CHAT_TEST_MONGO_URI"), "requires a test MongoDB replica set"
+)
 class ChatTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        name = "test_chat_" + uuid4().hex
+        uri = (
+            urlsplit(os.environ["CHAT_TEST_MONGO_URI"])
+            ._replace(path="/" + name)
+            .geturl()
+        )
         cfg = WorkerSettings(
-            db=str(Path(tmp.name) / "db"),
+            mongo_uri=uri,
             secure_cookie=False,
             bot_token="test",
             amqp_url="amqp://localhost",
@@ -26,7 +33,9 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
         )
         self.api = self.enterContext(TestClient(create_app(cfg)))
         self.bot = AsyncMock()
-        store = SQLiteStore(cfg.db)
+        store = MongoStore(uri)
+        self.addCleanup(store.client.close)
+        self.addCleanup(store.client.drop_database, name)
         self.delivery = Delivery(store, TelegramGateway(self.bot, -100), -100)
         self.owner = OwnerUpdates(store, 1, -100)
         self.api.get("/api/messages")
