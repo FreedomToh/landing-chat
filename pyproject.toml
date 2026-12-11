@@ -8,15 +8,24 @@ dependencies = [
     "pydantic",
     "pydantic-settings",
     "email-validator",
-    "httpx",
+    "httpx2",
     "python-telegram-bot",
     "aiormq",
     "pymongo>=4.20.2",
 ]
 
 [dependency-groups]
-test = ["telethon"]
+dev = [
+    "bandit[toml]>=1.9.4",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio",
+    "telethon",
+]
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"

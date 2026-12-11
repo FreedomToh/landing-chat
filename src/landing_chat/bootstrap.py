@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     secure_cookie: bool = True
     captcha_secret: SecretStr = SecretStr("")
 
+    api_host: str = "127.0.0.1"
+    api_port: int = 8000
+
 
 class WorkerSettings(Settings):
     bot_token: SecretStr
@@ -48,7 +51,8 @@ def create_app(settings=None):
 
 async def worker(retry):
     logger.info("Starting worker")
-    config = WorkerSettings()
+    # BaseSettings supplies these required fields from its configured sources.
+    config = WorkerSettings()  # pyright: ignore[reportCallIssue]
     store = MongoStore(config.mongo_uri.get_secret_value())
     store.initialize()
     logger.info("MongoDB ready; connecting to Telegram group_id=%s", config.group_id)

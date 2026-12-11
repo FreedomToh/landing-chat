@@ -7,8 +7,8 @@
 ```powershell
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
 docker compose up -d --build
-uv sync --locked --group test
-uv run --no-sync python -m unittest discover -v
+uv sync --locked
+uv run --locked pytest -q --tb=short
 ```
 
 Окружение процесса служит единственным источником секретов. Оставляйте тома mongodb и broker при пересоздании сервисов. Запускайте один воркер на бота.
@@ -24,11 +24,13 @@ uv run --locked uvicorn landing_chat.bootstrap:create_app --factory --host 0.0.0
 uv run --locked python -m landing_chat.run_worker
 ```
 
-Для отдельной проверки настоящего брокера запустите RabbitMQ в тестовом Compose-проекте, дождитесь готовности порта 5672 и выполните следующую команду с теми же переменными окружения. Скрипт использует тестовую замену Telegram.
+Для проверки брокера используйте отдельный Compose-проект с MongoDB и RabbitMQ. Не запускайте в нём обычный воркер: тест сам читает очередь и использует тестовую замену Telegram. Перед запуском передайте переменные окружения как описано выше.
 
 ```powershell
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
-Get-Content -Raw tests/integration/broker_check.py | docker compose run --rm -T --build worker python -
+docker compose -p landing-chat-broker up -d --wait mongodb rabbitmq
+docker compose -p landing-chat-broker exec -T rabbitmq rabbitmq-diagnostics -q await_startup
+docker compose -p landing-chat-broker run --rm --no-deps --build -T -v "${PWD}/tests:/app/tests:ro" worker uv run --locked pytest -q tests/integration/broker_check.py
 ```
 
 ## Подключение лендинга
@@ -49,7 +51,7 @@ Get-Content -Raw tests/integration/broker_check.py | docker compose run --rm -T 
 
 ## Живая интеграционная проверка
 
-Используйте отдельный тестовый Compose-проект, бота, группу и аккаунт владельца. Тест останавливает RabbitMQ и пересоздаёт контейнеры проекта. Передайте CHAT_TEST_API_ID, CHAT_TEST_API_HASH и CHAT_TEST_SESSION (авторизованная Telethon StringSession) через окружение. CHAT_TEST_URL по умолчанию равен http://localhost:8000. С запущенным тестовым стеком и COMPOSE_DISABLE_ENV_FILE=1 выполните `uv run --group test python -m unittest tests.e2e.live_test -v`. В тестовой группе останется тема прогона.
+Используйте отдельный тестовый Compose-проект, бота, группу и аккаунт владельца. Тест останавливает RabbitMQ и пересоздаёт контейнеры проекта. Задайте `COMPOSE_PROJECT_NAME` с именем запущенного тестового стека. Передайте CHAT_TEST_API_ID, CHAT_TEST_API_HASH и CHAT_TEST_SESSION (авторизованная Telethon StringSession) через окружение. CHAT_TEST_URL по умолчанию равен http://localhost:8000. С запущенным тестовым стеком и COMPOSE_DISABLE_ENV_FILE=1 выполните `uv run --locked pytest -v tests/e2e/live_check.py`. В тестовой группе останется тема прогона.
 
 ## MongoDB и переход с SQLite
 
@@ -67,4 +69,4 @@ docker compose run --rm --no-deps -v "${legacyVolume}:/legacy:ro" api python -m 
 if ($LASTEXITCODE -eq 0) { docker compose up -d }
 ```
 
-Для HTTP-интеграционных тестов задайте CHAT_TEST_MONGO_URI с адресом отдельного доступного replica set. Каждый тест создаёт и удаляет собственную временную базу. Внешнему Python-процессу нужен доступный с хоста адрес MongoDB.
+Для HTTP-интеграционных тестов задайте `CHAT_TEST_MONGO_URI` с адресом отдельного доступного replica set. Без этой переменной pytest пропускает эти тесты. Каждый тест создаёт и удаляет собственную временную базу. Внешнему Python-процессу нужен доступный с хоста адрес MongoDB.

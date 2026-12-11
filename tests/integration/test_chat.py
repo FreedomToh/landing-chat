@@ -1,108 +1,116 @@
 import os
-import unittest
-from urllib.parse import urlsplit
+from collections.abc import Iterator
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
-from landing_chat.bootstrap import create_app, WorkerSettings
+
+from landing_chat.application.conversations import Conversations, OwnerUpdates
 from landing_chat.application.delivery import Delivery
-from landing_chat.application.conversations import OwnerUpdates
+from landing_chat.entrypoints.http import http_application
+from landing_chat.infrastructure.captcha import Turnstile
 from landing_chat.infrastructure.mongodb import MongoStore
 from landing_chat.infrastructure.telegram import TelegramGateway
 
 
-@unittest.skipUnless(
-    os.getenv("CHAT_TEST_MONGO_URI"), "requires a test MongoDB replica set"
-)
-class ChatTests(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        name = "test_chat_" + uuid4().hex
-        uri = (
-            urlsplit(os.environ["CHAT_TEST_MONGO_URI"])
-            ._replace(path="/" + name)
-            .geturl()
-        )
-        cfg = WorkerSettings(
-            mongo_uri=uri,
-            secure_cookie=False,
-            bot_token="test",
-            amqp_url="amqp://localhost",
-            owner_id=1,
-            group_id=-100,
-        )
-        self.api = self.enterContext(TestClient(create_app(cfg)))
-        self.bot = AsyncMock()
-        store = MongoStore(uri)
-        self.addCleanup(store.client.close)
-        self.addCleanup(store.client.drop_database, name)
-        self.delivery = Delivery(store, TelegramGateway(self.bot, -100), -100)
-        self.owner = OwnerUpdates(store, 1, -100)
-        self.api.get("/api/messages")
-        self.data = dict(
-            request_id=str(uuid4()), name="Alice", text="Hello", email="a@example.org"
-        )
+@pytest.fixture
+def store() -> Iterator[MongoStore]:
+    uri = os.getenv("CHAT_TEST_MONGO_URI")
+    if not uri:
+        pytest.skip("CHAT_TEST_MONGO_URI is required for a test MongoDB replica set")
+    name = "test_chat_" + uuid4().hex
+    mongo = MongoStore(uri, name)
+    with mongo.client:
+        try:
+            yield mongo
+        finally:
+            mongo.client.drop_database(name)
 
-    def start(self):
-        response = self.api.post("/api/chats", json=self.data)
-        self.assertEqual(response.status_code, 202, response.text)
-        return response.json()["id"]
 
-    async def test_delivery_retry_and_delete(self):
-        mid = self.start()
-        self.assertEqual(self.start(), mid)
-        bot = self.bot
-        bot.create_forum_topic.return_value.message_thread_id = 41
-        bot.send_message.side_effect = [TimeoutError(), None]
-        with self.assertRaises(TimeoutError):
-            await self.delivery.deliver(mid)
-        await self.delivery.deliver(mid)
-        await self.delivery.deliver(mid)
-        self.assertEqual(bot.send_message.await_count, 2)
-        bot.create_forum_topic.assert_awaited_once()
-        self.owner.receive(7, 2, -100, 41, "/delete")
-        self.owner.receive(8, 1, -101, 41, "other group")
-        self.owner.receive(9, 1, -100, 42, "other topic")
-        for _ in range(2):
-            self.owner.receive(10, 1, -100, 41, "Reply")
-        history = self.api.get("/api/messages").json()
-        self.assertEqual([m["text"] for m in history], ["Hello", "Reply"])
-        self.assertEqual(history[0]["status"], "delivered")
-        pending = self.api.post(
-            "/api/messages", json=dict(request_id=str(uuid4()), text="more")
-        ).json()
-        self.owner.receive(11, 1, -100, 41, "/delete")
-        self.owner.receive(12, 1, -100, 41, "late")
-        await self.delivery.deliver(pending["id"])
-        self.assertEqual(bot.send_message.await_count, 2)
-        self.assertEqual(self.api.get("/api/messages").json(), [])
+@pytest.fixture
+def api(store: MongoStore) -> Iterator[TestClient]:
+    # The store fixture closes MongoDB after TestClient exits, even if startup fails.
+    app = http_application(
+        Conversations(store, Turnstile("")),
+        secure_cookie=False,
+        initialize=store.initialize,
+        close=lambda: None,
+    )
+    with TestClient(app) as client:
+        client.get("/api/messages")
+        yield client
 
-    def test_validation_rate_and_isolation(self):
-        for patch in [dict(email="bad"), dict(text=" "), dict(name="")]:
-            self.assertEqual(
-                self.api.post("/api/chats", json=self.data | patch).status_code, 422
-            )
-        self.start()
-        for _ in range(3):
-            self.assertEqual(
-                self.api.post(
-                    "/api/messages", json=dict(request_id=str(uuid4()), text="m")
-                ).status_code,
-                202,
-            )
-        self.assertEqual(
-            self.api.post(
-                "/api/messages", json=dict(request_id=str(uuid4()), text="m")
-            ).json()["detail"],
-            "captcha_required",
+
+@pytest.fixture
+def chat_data() -> dict[str, str]:
+    return {
+        "request_id": str(uuid4()),
+        "name": "Alice",
+        "text": "Hello",
+        "email": "a@example.org",
+    }
+
+
+def start_chat(api: TestClient, data: dict[str, str]) -> int:
+    response = api.post("/api/chats", json=data)
+    assert response.status_code == 202, response.text
+    mid = response.json()["id"]
+    assert isinstance(mid, int)
+    return mid
+
+
+@pytest.mark.asyncio
+async def test_delivery_retry_and_delete(
+    api: TestClient, store: MongoStore, chat_data: dict[str, str]
+) -> None:
+    mid = start_chat(api, chat_data)
+    assert start_chat(api, chat_data) == mid
+    bot = AsyncMock()
+    delivery = Delivery(store, TelegramGateway(bot, -100), -100)
+    owner = OwnerUpdates(store, 1, -100)
+    bot.create_forum_topic.return_value.message_thread_id = 41
+    bot.send_message.side_effect = [TimeoutError(), None]
+    with pytest.raises(TimeoutError):
+        await delivery.deliver(mid)
+    await delivery.deliver(mid)
+    await delivery.deliver(mid)
+    assert bot.send_message.await_count == 2
+    bot.create_forum_topic.assert_awaited_once()
+    owner.receive(7, 2, -100, 41, "/delete")
+    owner.receive(8, 1, -101, 41, "other group")
+    owner.receive(9, 1, -100, 42, "other topic")
+    for _ in range(2):
+        owner.receive(10, 1, -100, 41, "Reply")
+    history = api.get("/api/messages").json()
+    assert [m["text"] for m in history] == ["Hello", "Reply"]
+    assert history[0]["status"] == "delivered"
+    pending = api.post(
+        "/api/messages", json={"request_id": str(uuid4()), "text": "more"}
+    ).json()
+    owner.receive(11, 1, -100, 41, "/delete")
+    owner.receive(12, 1, -100, 41, "late")
+    await delivery.deliver(pending["id"])
+    assert bot.send_message.await_count == 2
+    assert api.get("/api/messages").json() == []
+
+
+def test_validation_rate_and_isolation(
+    api: TestClient, chat_data: dict[str, str]
+) -> None:
+    for patch in [{"email": "bad"}, {"text": " "}, {"name": ""}]:
+        assert api.post("/api/chats", json=chat_data | patch).status_code == 422
+    start_chat(api, chat_data)
+    for _ in range(3):
+        response = api.post(
+            "/api/messages", json={"request_id": str(uuid4()), "text": "m"}
         )
-        self.api.cookies.clear()
-        self.assertEqual(self.api.get("/api/messages").json(), [])
-        self.assertEqual(
-            self.api.post(
-                "/api/messages", json=dict(request_id=str(uuid4()), text="m")
-            ).status_code,
-            404,
-        )
-        self.start()
-        self.assertEqual(len(self.api.get("/api/messages").json()), 1)
+        assert response.status_code == 202
+    response = api.post("/api/messages", json={"request_id": str(uuid4()), "text": "m"})
+    assert response.json()["detail"] == "captcha_required"
+    api.cookies.clear()
+    assert api.get("/api/messages").json() == []
+    response = api.post("/api/messages", json={"request_id": str(uuid4()), "text": "m"})
+    assert response.status_code == 404
+    start_chat(api, chat_data)
+    assert len(api.get("/api/messages").json()) == 1

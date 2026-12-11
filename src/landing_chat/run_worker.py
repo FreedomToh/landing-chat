@@ -8,13 +8,11 @@ async def retry(operation):
     while True:
         try:
             await operation()
-        except Exception as exc:
+        except Exception:
             logging.getLogger(__name__).warning(
-                "%s failed (%s): %s; retrying in 2s",
+                "%s failed; retrying in 2s",
                 operation.func.__name__,
-                type(exc).__name__,
-                exc,
-                exc_info=False,
+                exc_info=True,
             )
             await asyncio.sleep(2)
 

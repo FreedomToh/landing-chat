@@ -1,91 +1,117 @@
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import replace
-from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 
+import pytest
+
 from landing_chat.application.conversations import Conversations, Rejected
-from landing_chat.domain.conversation import Conversation, VisitorContact
+from landing_chat.domain.conversation import Conversation, Message, VisitorContact
 from landing_chat.domain.delivery import DeliveryState
 
 
 class MemoryRepository:
     def __init__(self):
-        self.chat = None
-        self.messages = []
-        self.jobs = []
-        self.counts = {}
+        self.chats: dict[str, Conversation] = {}
+        self.messages: list[Message] = []
+        self.jobs: list[int] = []
+        self.counts: dict[str, int] = {}
 
-    def run(self, operation):
+    def run[T](self, operation: Callable[[MemoryRepository], T]) -> T:
         return operation(self)
 
-    def transaction(self, write=True):
+    def snapshot(self) -> nullcontext[MemoryRepository]:
         return nullcontext(self)
 
-    def by_session(self, session):
-        return self.chat
+    def by_session(self, session: str) -> Conversation | None:
+        return self.chats.get(session)
 
-    def create(self, session, contact):
-        self.chat = Conversation(1, contact)
-        return self.chat
+    def create(self, session: str, contact: VisitorContact) -> Conversation:
+        chat = Conversation(len(self.chats) + 1, contact)
+        self.chats[session] = chat
+        return chat
 
-    def count(self, subject, since):
+    def count(self, subject: str, since: float) -> int:
         return self.counts.get(subject, 0)
 
-    def record(self, subjects, now):
+    def record(self, subjects: tuple[str, ...], now: float) -> None:
         for subject in subjects:
             self.counts[subject] = self.count(subject, 0) + 1
 
-    def previous(self, chat, key):
-        return next((m for m in self.messages if m.request_id == key), None)
+    def previous(self, chat: int, key: str) -> Message | None:
+        return next(
+            (m for m in self.messages if m.chat == chat and m.request_id == key), None
+        )
 
-    def save(self, message):
+    def save(self, message: Message) -> Message:
         saved = replace(message, id=len(self.messages) + 1)
         self.messages.append(saved)
         return saved
 
-    def enqueue(self, mid):
+    def enqueue(self, mid: int) -> None:
         self.jobs.append(mid)
 
+    def history(self, session: str, after: int) -> list[Message]:
+        chat = self.by_session(session)
+        if chat is None:
+            return []
+        return [
+            m
+            for m in self.messages
+            if m.chat == chat.id and m.id is not None and m.id > after
+        ][:100]
 
-class ConversationTests(IsolatedAsyncioTestCase):
-    def setUp(self):
-        self.contact = VisitorContact("Alice")
-        self.repo = MemoryRepository()
-        self.captcha = AsyncMock()
-        self.service = Conversations(self.repo, self.captcha)
 
-    def test_domain(self):
-        chat = Conversation(12, self.contact).bind(123)
-        self.assertEqual(chat.bind(123), chat)
-        with self.assertRaises(ValueError):
-            chat.bind(124)
-        with self.assertRaises(ValueError):
-            chat.append(" ")
-        self.assertIsNone(chat.append("reply").status)
-        message = chat.append("hello", "key")
-        self.assertEqual(message.status, DeliveryState.PENDING)
-        self.assertEqual(message.status.confirm(), DeliveryState.DELIVERED)
+def test_domain() -> None:
+    chat = Conversation(12, VisitorContact("Alice")).bind(123)
+    assert chat.bind(123) == chat
+    with pytest.raises(ValueError):
+        chat.bind(124)
+    with pytest.raises(ValueError):
+        chat.append(" ")
+    assert chat.append("reply").status is None
+    status = chat.append("hello", "key").status
+    assert status is not None, "Visitor messages must have a delivery state"
+    assert status == DeliveryState.PENDING
+    assert status.confirm() == DeliveryState.DELIVERED
 
-    async def submit(self, key, contact=None, token=None):
-        return await self.service.submit("browser", "ip", key, "hello", contact, token)
 
-    async def test_retry_keeps_message_identity_and_outbox(self):
-        first = await self.submit("key", self.contact)
-        self.assertEqual(first, await self.submit("key", self.contact))
-        self.assertEqual(self.repo.jobs, [first.id])
-        self.captcha.verify.assert_not_awaited()
+async def submit(
+    service: Conversations,
+    key: str,
+    contact: VisitorContact | None = None,
+    token: str | None = None,
+) -> Message:
+    return await service.submit("browser", "ip", key, "hello", contact, token)
 
-    async def test_captcha_and_hard_limit(self):
-        await self.submit("first", self.contact)
-        self.repo.counts["browser"] = 4
-        with self.assertRaisesRegex(Rejected, "captcha_required"):
-            await self.submit("more")
-        self.captcha.verify.return_value = False
-        with self.assertRaisesRegex(Rejected, "captcha_required"):
-            await self.submit("more", token="bad")
-        self.captcha.verify.return_value = True
-        await self.submit("more", token="valid")
-        self.repo.counts["ip:ip"] = 40
-        with self.assertRaisesRegex(Rejected, "rate_limited"):
-            await self.submit("last", token="valid")
-        self.assertEqual(self.repo.jobs, [1, 2])
+
+@pytest.mark.asyncio
+async def test_retry_keeps_message_identity_and_outbox() -> None:
+    contact = VisitorContact("Alice")
+    repo = MemoryRepository()
+    captcha = AsyncMock()
+    service = Conversations(repo, captcha)
+    first = await submit(service, "key", contact)
+    assert first == await submit(service, "key", contact)
+    assert repo.jobs == [first.id]
+    captcha.verify.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_captcha_and_hard_limit() -> None:
+    repo = MemoryRepository()
+    captcha = AsyncMock()
+    service = Conversations(repo, captcha)
+    await submit(service, "first", VisitorContact("Alice"))
+    repo.counts["browser"] = 4
+    with pytest.raises(Rejected, match="captcha_required"):
+        await submit(service, "more")
+    captcha.verify.return_value = False
+    with pytest.raises(Rejected, match="captcha_required"):
+        await submit(service, "more", token="bad")
+    captcha.verify.return_value = True
+    await submit(service, "more", token="valid")
+    repo.counts["ip:ip"] = 40
+    with pytest.raises(Rejected, match="rate_limited"):
+        await submit(service, "last", token="valid")
+    assert repo.jobs == [1, 2]

@@ -17,8 +17,9 @@ class RabbitQueue:
             mandatory=True,
             properties=spec.Basic.Properties(delivery_mode=2),
         )
-        if not isinstance(confirm, spec.Basic.Ack):
-            raise RuntimeError("publication unconfirmed")
+        if isinstance(confirm, spec.Basic.Ack):
+            return
+        raise RuntimeError("publication unconfirmed")
 
     async def take(self):
         job = await self.channel.basic_get(QUEUE, no_ack=False)

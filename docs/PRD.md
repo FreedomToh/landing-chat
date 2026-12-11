@@ -15,7 +15,7 @@ Main task is develop chatbot to deliver communication between landing page and T
 - FastAPI - latest
 - pydantic-settings
 - pydantic
-- unittest
+- pytest, pytest-asyncio, httpx2 (для HTTP-тестов)
 - envskill
 - one of telegram-integration library
 - RMQ для доставки сообщений + aiormq 
@@ -29,9 +29,9 @@ Main task is develop chatbot to deliver communication between landing page and T
 - загражать историю сообщений с данным конкретным пользователем
 - иметь антифрод и спам защиту
 - разворачиваться в Docker контейнере и иметь локальную среду тестирования и доработки
-- иметь полное покрытие unitest + интеграционные тесты с telegram
+- иметь полное покрытие модульными тестами на pytest и интеграционные тесты с Telegram
 
 ## Проверки
-- unittest проходят
+- тесты на pytest проходят
 - контейнер поднимается
 - интеграционные тесты проходят

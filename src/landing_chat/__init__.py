@@ -1,8 +1,13 @@
-from landing_chat.bootstrap import create_app
+from landing_chat.bootstrap import Settings, create_app
 
 if __name__ == "__main__":
-    app = create_app()
+    settings = Settings()
+    app = create_app(settings=settings)
 
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(
+        app,
+        host=settings.api_host,
+        port=settings.api_port,
+    )

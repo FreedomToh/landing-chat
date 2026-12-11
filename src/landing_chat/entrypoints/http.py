@@ -107,7 +107,7 @@ def http_application(conversations, secure_cookie, initialize, close):
     ):
         sid = session(request, response)
         return [
-            dict(id=m.id, text=m.text, direction=m.direction, status=m.status)
+            {"id": m.id, "text": m.text, "direction": m.direction, "status": m.status}
             for m in conversations.history(sid, after)
         ]
 

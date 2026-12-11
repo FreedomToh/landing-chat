@@ -21,5 +21,9 @@ async def poll(bot, owner, lock):
                 msg.message_thread_id if msg and msg.is_topic_message else None,
                 msg.text if msg else None,
             )
-            logger.info("Processed Telegram update update_id=%s outcome=%s chat_id=%s",
-                        update.update_id, outcome, chat_id)
+            logger.info(
+                "Processed Telegram update update_id=%s outcome=%s chat_id=%s",
+                update.update_id,
+                outcome,
+                chat_id,
+            )

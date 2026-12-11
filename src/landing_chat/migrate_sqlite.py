@@ -25,8 +25,11 @@ def migrate(path, store):
                 for name in ("chats", "messages", "limits")
             ) or db.state.find_one({"_id": {"$ne": "revision"}}, session=session):
                 raise ValueError("Migration requires an empty destination database")
-            for table in ("chats", "messages"):
-                for row in source.execute(f"SELECT * FROM {table}"):
+            for table, query in (
+                ("chats", "SELECT * FROM chats"),
+                ("messages", "SELECT * FROM messages"),
+            ):
+                for row in source.execute(query):
                     doc = dict(row)
                     doc["_id"] = doc.pop("id")
                     if table == "messages" and doc["status"] == "pending":
@@ -39,16 +42,16 @@ def migrate(path, store):
             ):
                 row = source.execute(query).fetchone()
                 if row and row[0] is not None:
-                    db.state.insert_one(dict(_id=key, value=row[0]), session=session)
+                    db.state.insert_one({"_id": key, "value": row[0]}, session=session)
             for subject, at in source.execute(
                 "SELECT subject, at FROM limits WHERE at >= unixepoch()-60"
             ):
                 db.limits.insert_one(
-                    dict(
-                        subject=subject,
-                        at=at,
-                        expires=datetime.fromtimestamp(at + 60, UTC),
-                    ),
+                    {
+                        "subject": subject,
+                        "at": at,
+                        "expires": datetime.fromtimestamp(at + 60, UTC),
+                    },
                     session=session,
                 )
             db.state.insert_one({"_id": "sqlite_imported"}, session=session)

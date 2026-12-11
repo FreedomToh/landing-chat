@@ -1,6 +1,6 @@
 from time import time
 
-from .ports import Captcha, Store
+from .ports import Captcha, ConversationRepository, OwnerRepository, Store
 
 
 class Rejected(Exception):
@@ -8,12 +8,12 @@ class Rejected(Exception):
 
 
 class Conversations:
-    def __init__(self, store: Store, captcha: Captcha):
+    def __init__(self, store: Store[ConversationRepository], captcha: Captcha):
         self.store = store
         self.captcha = captcha
 
     def history(self, session, after):
-        with self.store.transaction(False) as repo:
+        with self.store.snapshot() as repo:
             return repo.history(session, after)
 
     async def submit(self, session, ip, key, text, contact, token):
@@ -52,11 +52,11 @@ class Conversations:
 
 
 class OwnerUpdates:
-    def __init__(self, store: Store, owner, group):
+    def __init__(self, store: Store[OwnerRepository], owner, group):
         self.store, self.owner, self.group = store, owner, group
 
     def cursor(self):
-        with self.store.transaction(False) as repo:
+        with self.store.snapshot() as repo:
             return repo.cursor()
 
     def receive(self, update_id, sender, group, topic, text):
