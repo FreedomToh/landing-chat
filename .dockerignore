@@ -5,3 +5,7 @@
 !pyproject.toml
 !uv.lock
 **/__pycache__/
+**/chat.sqlite
+**/chat.sqlite-journal
+**/chat.sqlite-shm
+**/chat.sqlite-wal

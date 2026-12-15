@@ -59,22 +59,23 @@ class OwnerUpdates:
         with self.store.snapshot() as repo:
             return repo.cursor()
 
-    def receive(self, update_id, sender, group, topic, text):
+    def receive(self, update_id, sender, group, topic, text, *, is_reply: bool):
         def apply(repo):
             if update_id < (repo.cursor() or 0):
                 return "duplicate", None
             outcome, chat_id = "ignored", None
+            stripped = text.strip() if text else ""
             if (
                 sender == self.owner
                 and group == self.group
                 and topic
-                and text
-                and text.strip()
+                and stripped
+                and (stripped == "/delete" or is_reply)
             ):
                 chat = repo.by_topic(group, topic)
                 if chat:
                     chat_id = chat.id
-                    if text.strip() == "/delete":
+                    if stripped == "/delete":
                         repo.delete(chat.id)
                         outcome = "conversation_deleted"
                     else:

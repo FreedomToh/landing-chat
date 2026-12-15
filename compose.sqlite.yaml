@@ -1,0 +1,26 @@
+services:
+  api:
+    depends_on: !reset {}
+    environment:
+      CHAT_MONGO_URI: !reset null
+      CHAT_STORAGE: sqlite
+      CHAT_SQLITE_PATH: /data/chat.sqlite
+    volumes:
+      - sqlite:/data
+  worker:
+    depends_on: !reset {}
+    environment:
+      CHAT_MONGO_URI: !reset null
+      CHAT_STORAGE: sqlite
+      CHAT_SQLITE_PATH: /data/chat.sqlite
+    volumes:
+      - sqlite:/data
+  mongodb:
+    profiles: [mongo]
+  rabbitmq:
+    ports: !reset []
+    volumes:
+      - sqlite_broker:/var/lib/rabbitmq
+volumes:
+  sqlite:
+  sqlite_broker:

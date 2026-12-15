@@ -49,7 +49,7 @@ async def test_confirm_ack_and_stale_jobs() -> None:
                     "s", "localhost", "b", "later", None, None
                 )
                 await delivery.publish_next(queue)
-                owner.receive(1, 1, -100, 42, "/delete")
+                owner.receive(1, 1, -100, 42, "/delete", is_reply=False)
                 assert second.id is not None
                 await consume(second.id)
                 telegram.send.assert_awaited_once()

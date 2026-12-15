@@ -41,8 +41,8 @@ def http_application(conversations, secure_cookie, initialize, close):
 
     @asynccontextmanager
     async def lifespan(app):
-        initialize()
         try:
+            initialize()
             yield
         finally:
             close()

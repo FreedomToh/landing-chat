@@ -10,7 +10,8 @@ import httpx2
 import pytest
 from telethon import TelegramClient
 from telethon.sessions import StringSession
-from telethon.tl.types import User
+from telethon.tl.functions.messages import SendMessageRequest
+from telethon.tl.types import InputReplyToMessage, User
 
 
 def compose(*args: str) -> None:
@@ -85,12 +86,22 @@ async def test_roundtrip_and_recovery() -> None:
             compose("stop", "rabbitmq")
             second = "queued-" + uuid4().hex
             queued = await send("/api/messages", text=second)
-            await owner.send_message(group, reply, reply_to=thread)
+            # MTProto uses a reply to the topic root to post an ordinary message.
+            await owner.send_message(group, "note-" + uuid4().hex, reply_to=thread)
+            await owner(
+                SendMessageRequest(
+                    peer=await owner.get_input_entity(group),
+                    message=reply,
+                    reply_to=InputReplyToMessage(
+                        reply_to_msg_id=first.id, top_msg_id=thread
+                    ),
+                )
+            )
             try:
                 async with asyncio.timeout(5):
                     while True:
                         history = await read_history()
-                        if len(history) == 3:
+                        if any(message["text"] == reply for message in history):
                             assert [m["text"] for m in history] == [
                                 marker,
                                 second,

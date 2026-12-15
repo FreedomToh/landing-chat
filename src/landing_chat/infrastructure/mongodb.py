@@ -196,6 +196,9 @@ class MongoStore:
             self.client[database] if database else self.client.get_default_database()
         )
 
+    def close(self) -> None:
+        self.client.close()
+
     def initialize(self):
         self.db.chats.create_index("session", unique=True)
         self.db.chats.create_index(
