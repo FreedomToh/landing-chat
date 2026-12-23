@@ -1,37 +1,35 @@
-# Telegram chat-bot
+# Telegram chatbot
 
 ## Description
 
-Main task is develop chatbot to deliver communication between landing page and Telegram messanger. 
-Нужно разработать телеграм-бот для комуникации между лендингом и telegram-мессенджером (один аккаунт).
+Build a Telegram chatbot that relays messages between the landing page and a single Telegram account.
 
 ## Context
-Разрабатывается персональный лэндинг-вебсайт, на котором необходимо настроить персональную коммуникацию через лэндинг с 
-владельцем телеграм-аккаунта.
+The personal landing page needs a way for visitors to communicate directly with the owner of the Telegram account.
 
 ## Stack
 - Python 3.14
 - uv
-- FastAPI - latest
+- FastAPI (latest)
 - pydantic-settings
 - pydantic
-- pytest, pytest-asyncio, httpx2 (для HTTP-тестов)
+- pytest, pytest-asyncio, httpx2 (for HTTP tests)
 - envskill
-- one of telegram-integration library
-- RMQ для доставки сообщений + aiormq 
+- A Telegram integration library
+- RabbitMQ for message delivery, with aiormq
 
-## Ограничения 
-- никогда не читаем .env
+## Constraints
+- Never read `.env`.
 
-## Оценка готовности
-В готовом виде реализация бэкенда должна 
-- обеспечивать доставку собщения из лэндинга в телеграм-чат. 
-- загражать историю сообщений с данным конкретным пользователем
-- иметь антифрод и спам защиту
-- разворачиваться в Docker контейнере и иметь локальную среду тестирования и доработки
-- иметь полное покрытие модульными тестами на pytest и интеграционные тесты с Telegram
+## Readiness criteria
+The finished backend must:
+- Deliver messages from the landing page to the Telegram chat.
+- Load the message history for the specific user.
+- Protect against fraud and spam.
+- Run in a Docker container and provide a local environment for testing and development.
+- Have full unit test coverage with pytest and integration tests with Telegram.
 
-## Проверки
-- тесты на pytest проходят
-- контейнер поднимается
-- интеграционные тесты проходят
+## Verification
+- The pytest suite passes.
+- The container starts successfully.
+- The integration tests pass.

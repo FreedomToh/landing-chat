@@ -1,12 +1,12 @@
-# Чат лендинга с владельцем Telegram
+# Landing page chat with a Telegram account owner
 
-## Запуск
+## Setup
 
-В закрытой супергруппе включите темы. Назначьте бота администратором с правом управления темами. Передайте CHAT_BOT_TOKEN, CHAT_OWNER_ID, CHAT_GROUP_ID (целое со знаком), CHAT_RMQ_PASSWORD (случайная URL-safe строка) и CHAT_CAPTCHA_SECRET (Cloudflare Turnstile) через окружение. Для локального HTTP задайте CHAT_SECURE_COOKIE=false. Для публичного сайта используйте HTTPS и проксируйте /api/ на 127.0.0.1:8000. Включайте обработку X-Forwarded-For только от доверенного обратного прокси, который перезаписывает этот заголовок. По умолчанию API использует IP непосредственного клиента.
+Enable topics in a private supergroup. Make the bot an administrator with permission to manage topics. Set `CHAT_BOT_TOKEN`, `CHAT_OWNER_ID`, `CHAT_GROUP_ID` (a signed integer), `CHAT_RMQ_PASSWORD` (a random URL-safe string), and `CHAT_CAPTCHA_SECRET` (Cloudflare Turnstile) in the environment. For local HTTP, set `CHAT_SECURE_COOKIE=false`. For a public site, use HTTPS and proxy `/api/` to `127.0.0.1:8000`. Only honor `X-Forwarded-For` from a trusted reverse proxy that overwrites the header. By default, the API uses the IP address of the client that connects directly to it.
 
-Окружение процесса служит единственным источником секретов. Перед любой командой Compose в каждом терминале задайте `COMPOSE_DISABLE_ENV_FILE=1`: в PowerShell — `$env:COMPOSE_DISABLE_ENV_FILE = '1'`, в POSIX shell — `export COMPOSE_DISABLE_ENV_FILE=1`. Запускайте один воркер на бота.
+The process environment is the only source of secrets. Before running any Compose command in each terminal, set `COMPOSE_DISABLE_ENV_FILE=1`: use `$env:COMPOSE_DISABLE_ENV_FILE = '1'` in PowerShell or `export COMPOSE_DISABLE_ENV_FILE=1` in a POSIX shell. Run one worker per bot.
 
-### MongoDB (по умолчанию)
+### MongoDB (default)
 
 ```powershell
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
@@ -15,11 +15,11 @@ uv sync --locked
 uv run --locked pytest -q --tb=short
 ```
 
-Оставляйте тома `mongodb` и `broker` при пересоздании сервисов.
+Keep the `mongodb` and `broker` volumes when recreating the services.
 
-### SQLite на одной машине
+### SQLite on a single machine
 
-Для небольшого развёртывания вместо MongoDB используйте SQLite. Для override рекомендуется Docker Compose v2.28.1 или новее (нужна поддержка `!reset` для `depends_on`).
+For a small deployment, use SQLite instead of MongoDB. Docker Compose v2.28.1 or later is recommended for the override because it requires `!reset` support for `depends_on`.
 
 ```powershell
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
@@ -27,22 +27,22 @@ docker compose -f compose.yaml -f compose.sqlite.yaml up -d --build
 docker compose -f compose.yaml -f compose.sqlite.yaml logs -f api worker
 ```
 
-Без профиля `mongo` этот вариант не запускает MongoDB. API и воркер используют один файл `/data/chat.sqlite` в постоянном томе `sqlite`. SQLite поддерживается только на одной машине с локальным томом, не на NFS и не на другом общем сетевом диске. Outbox и RabbitMQ по-прежнему нужны. В режиме SQLite брокер доступен только во внутренней сети и использует отдельный том `sqlite_broker`, чтобы задания MongoDB не обрабатывались для другой базы.
+Without the `mongo` profile, this setup does not start MongoDB. The API and the worker share a single `/data/chat.sqlite` file in the persistent `sqlite` volume. SQLite is supported only on a single machine with a local volume, not on NFS or any other shared network drive. The outbox and RabbitMQ are still required. In SQLite mode, the broker is only accessible on the internal network and uses a separate `sqlite_broker` volume so that jobs from MongoDB mode are not processed against a different database.
 
-Для всех следующих команд (`ps`, `logs`, `stop`, `down`, `up` и т. д.) передавайте оба `-f` в том же порядке и используйте то же имя Compose-проекта. При переключении остановите прежний стек командой `down` с его набором файлов, без `-v`. Переключение само по себе не переносит историю и ожидающие доставки. Если нужен переход с действующей базы, сначала завершите ожидающие доставки и сохраните резервную копию. Для офлайн-переноса из SQLite см. ниже.
+For all subsequent commands (`ps`, `logs`, `stop`, `down`, `up`, and so on), pass both `-f` options in the same order and use the same Compose project name. When switching modes, stop the old stack with `down` using its set of Compose files, without `-v`. Switching modes does not transfer history or pending deliveries. If you are migrating an active database, let pending deliveries finish and make a backup first. See below for offline migration from SQLite.
 
-## Структура приложения
+## Application structure
 
-Пакет `landing_chat` находится в `src/landing_chat/`. Слой `domain` хранит правила диалога и доставки. Сценарии в `application` задают границы транзакций и обращаются к хранилищу и внешним сервисам через порты. Входные адаптеры находятся в `entrypoints`, реализации портов — в `infrastructure`. Зависимости обоих процессов собирает `bootstrap.py`.
+The `landing_chat` package is in `src/landing_chat/`. The `domain` layer contains the rules for conversations and delivery. Use cases in `application` define transaction boundaries and access storage and external services through ports. Inbound adapters are in `entrypoints`, and port implementations are in `infrastructure`. `bootstrap.py` wires up the dependencies for both processes.
 
-Для запуска отдельных процессов после `uv sync --locked` используйте следующие команды в разных терминалах. В обоих окружениях задайте одинаковый `CHAT_STORAGE`: `mongo` (по умолчанию) с одним `CHAT_MONGO_URI` доступного replica set или `sqlite` с одним `CHAT_SQLITE_PATH`. По умолчанию SQLite использует `chat.sqlite` относительно рабочего каталога процесса. Лучше задать абсолютный путь, чтобы API и воркер открывали один и тот же локальный файл даже из разных каталогов. В обоих режимах воркеру нужен RabbitMQ. При ручном запуске с независимыми базами задавайте им разные RabbitMQ vhost через `CHAT_AMQP_URL`, чтобы не делить очередь.
+After `uv sync --locked`, run the following commands in separate terminals to start the two processes independently. Set the same `CHAT_STORAGE` in both environments: `mongo` (the default) with a shared `CHAT_MONGO_URI` pointing to an accessible replica set, or `sqlite` with a shared `CHAT_SQLITE_PATH`. SQLite defaults to `chat.sqlite` relative to the process working directory. Prefer an absolute path so the API and the worker open the same local file even if they run from different directories. The worker needs RabbitMQ in both modes. When running manually with independent databases, use `CHAT_AMQP_URL` to give each one a different RabbitMQ virtual host so they do not share a queue.
 
 ```powershell
 uv run --locked uvicorn landing_chat.bootstrap:create_app --factory --host 0.0.0.0
 uv run --locked python -m landing_chat.run_worker
 ```
 
-Для проверки брокера используйте отдельный Compose-проект с MongoDB и RabbitMQ. Не запускайте в нём обычный воркер: тест сам читает очередь и использует тестовую замену Telegram. Перед запуском передайте переменные окружения как описано выше. Перед `run` дождитесь успешного выполнения `check_port_listener`.
+To check the broker, use a separate Compose project with MongoDB and RabbitMQ. Do not start the regular worker in that project: the test consumes the queue itself and uses a test double for Telegram. Set the environment variables as described above before starting. Wait for `check_port_listener` to succeed before running the `run` command.
 
 ```powershell
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
@@ -51,31 +51,31 @@ docker compose -p landing-chat-broker exec -T rabbitmq rabbitmq-diagnostics -q c
 docker compose -p landing-chat-broker run --rm --no-deps --build -T -v "${PWD}/tests:/app/tests:ro" worker uv run --locked pytest -q tests/integration/broker_check.py
 ```
 
-## Подключение лендинга
+## Landing page integration
 
-Перед включением формы дождитесь первого GET /api/messages с того же origin. Ответ устанавливает HttpOnly cookie на год. Пустой массив означает, что можно начать диалог. При одновременной инициализации нескольких новых вкладок сериализуйте первый GET на стороне браузера.
+Before enabling the form, wait for the first same-origin `GET /api/messages` request to complete. The response sets an HttpOnly cookie that lasts one year. An empty array means the visitor can start a conversation. If several new tabs initialize at the same time, serialize the initial GET requests in the browser.
 
-| Маршрут | Запрос | Успех |
+| Route | Request | Success response |
 | --- | --- | --- |
-| POST /api/chats | JSON с name (1–100), необязательным email, text (1–3200) и request_id (UUID) | 202, id и status |
-| POST /api/messages | JSON с text, request_id | 202, id и status |
-| GET /api/messages?after=0 | after — последний полученный id, по умолчанию 0 | До 100 записей в порядке id |
+| POST /api/chats | JSON with name (1–100), optional email, text (1–3200), and request_id (UUID) | 202, id and status |
+| POST /api/messages | JSON with text and request_id | 202, id and status |
+| GET /api/messages?after=0 | after is the last received id, defaulting to 0 | Up to 100 records in id order |
 
-Генерируйте UUID один раз на отправку и сохраняйте его для сетевых повторов. Поля истории — id, text, direction (visitor или owner), status (pending, delivered или null для ответа владельца). Запрашивайте новые сообщения каждые две секунды. При полной странице сразу запрашивайте следующую. Для обновления статуса ранее полученной записи перечитайте её страницу.
+Generate one UUID per submission and reuse it for network retries. The history fields are `id`, `text`, `direction` (`visitor` or `owner`), and `status` (`pending`, `delivered`, or `null` for an owner reply). Poll for new messages every two seconds. If a page is full, request the next one immediately. To refresh the status of a previously received record, fetch its page again.
 
-422 означает ошибку полей, 428 требует инициализации cookie, 404 означает отсутствие текущего диалога, 409 — конфликт операции. При 403 captcha_required покажите Turnstile и повторите запрос с captcha_token. За скользящие 60 секунд CAPTCHA требуется после четырёх принятых сообщений сессии или двенадцати с IP. Жёсткие пределы — 12 и 40 соответственно. При 429 учитывайте Retry-After. При 503 повторите запрос позже с прежним UUID.
+`422` indicates invalid fields, `428` means the cookie needs to be initialized, `404` means there is no current conversation, and `409` indicates an operation conflict. If you get `403 captcha_required`, show Turnstile and retry the request with `captcha_token`. In a rolling 60-second window, CAPTCHA is required after four accepted messages from the session or twelve from the IP address. The hard limits are 12 and 40, respectively. On `429`, honor `Retry-After`. On `503`, retry later with the same UUID.
 
-Чтобы посетитель увидел ответ, владелец выбирает «Ответить» на сообщение внутри темы. Обычные записи в теме остаются личными заметками и не попадают на сайт. Команда `/delete` удаляет историю из выбранного хранилища и работает в теме даже без Reply. При потере подтверждения Telegram возможен повтор в группе. Тему можно удалить вручную.
+For the visitor to see a response, the owner must select “Reply” on a message in the topic. Messages posted to the topic without replying stay private and do not appear on the site. The `/delete` command deletes the history from the selected data store and works in the topic even without replying to a message. If a Telegram acknowledgment is lost, a duplicate may appear in the group. The topic can be deleted manually.
 
-## Живая интеграционная проверка
+## Live integration check
 
-Используйте отдельный тестовый Compose-проект в режиме MongoDB (без override), бота, группу и аккаунт владельца. Тест останавливает RabbitMQ и пересоздаёт контейнеры проекта. Задайте `COMPOSE_PROJECT_NAME` с именем запущенного тестового стека. Передайте CHAT_TEST_API_ID, CHAT_TEST_API_HASH и CHAT_TEST_SESSION (авторизованная Telethon StringSession) через окружение. CHAT_TEST_URL по умолчанию равен http://localhost:8000. С запущенным тестовым стеком и COMPOSE_DISABLE_ENV_FILE=1 выполните `uv run --locked pytest -v tests/e2e/live_check.py`. В тестовой группе останется тема прогона.
+Use a dedicated test Compose project in MongoDB mode (without the override), along with a dedicated bot, group, and owner account. The test stops RabbitMQ and recreates the project containers. Set `COMPOSE_PROJECT_NAME` to the name of the running test stack. Set `CHAT_TEST_API_ID`, `CHAT_TEST_API_HASH`, and `CHAT_TEST_SESSION` (an authorized Telethon StringSession) in the environment. `CHAT_TEST_URL` defaults to `http://localhost:8000`. With the test stack running and `COMPOSE_DISABLE_ENV_FILE=1` set, run `uv run --locked pytest -v tests/e2e/live_check.py`. The topic created during the run remains in the test group.
 
-## MongoDB и переход с SQLite
+## MongoDB and migration from SQLite
 
-Базовый Compose запускает MongoDB в одноузловом replica set `rs0`; API и воркер подключаются к нему по внутренней сети Compose. На публичном сервере не публикуйте порты `27017` и `5672`. Том mongodb сохраняет данные при пересоздании контейнера с тем же именем проекта. Удаление тома удаляет базу. Для восстановления после потери диска нужна отдельная резервная копия MongoDB.
+The base Compose configuration starts MongoDB as a single-node replica set named `rs0`. The API and the worker connect to it over the internal Compose network. Do not publish ports `27017` and `5672` on a public server. The `mongodb` volume preserves the data when the container is recreated under the same project name. Removing the volume deletes the database. To recover from disk loss, you need a separate MongoDB backup.
 
-Существующий офлайн-импорт SQLite → MongoDB рассчитан на SQLite-базу совместимой схемы. Остановите API и воркер до импорта. Если они запущены через SQLite override, остановите их командой `docker compose -f compose.yaml -f compose.sqlite.yaml stop api worker` после установки `COMPOSE_DISABLE_ENV_FILE=1`. Используйте прежнее имя Compose-проекта. В примере замените имя тома на имя существующего тома с `chat.sqlite` (его можно увидеть через `docker volume ls`). Импорт читает файл и переносит историю, привязки, позицию опроса и ожидающие доставки в пустую базу MongoDB одной транзакцией.
+The offline SQLite-to-MongoDB import requires a SQLite database with a compatible schema. Stop the API and the worker before importing. If they are running with the SQLite override, set `COMPOSE_DISABLE_ENV_FILE=1` and stop them with `docker compose -f compose.yaml -f compose.sqlite.yaml stop api worker`. Use the same Compose project name as before. In the example, replace the volume name with that of the existing volume containing `chat.sqlite` (use `docker volume ls` to find it). The import reads the file and transfers the history, associations, polling offset, and pending deliveries into an empty MongoDB database in a single transaction.
 
 ```powershell
 $env:COMPOSE_DISABLE_ENV_FILE = '1'
@@ -87,4 +87,4 @@ docker compose run --rm --no-deps -v "${legacyVolume}:/legacy:ro" api python -m 
 if ($LASTEXITCODE -eq 0) { docker compose up -d }
 ```
 
-HTTP-интеграционные тесты на SQLite запускаются без внешних сервисов. Для тех же сценариев на MongoDB задайте `CHAT_TEST_MONGO_URI` с адресом отдельного replica set, доступного с хоста. Без этой переменной pytest пропускает только варианты MongoDB. Каждый тест использует временную базу.
+The SQLite HTTP integration tests run without external services. To run the same scenarios against MongoDB, set `CHAT_TEST_MONGO_URI` to the address of a separate replica set reachable from the host. If this variable is not set, pytest skips only the MongoDB variants. Each test uses a temporary database.

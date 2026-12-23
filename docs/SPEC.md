@@ -1,29 +1,29 @@
-# Чат между посетителем лендинга и владельцем в Telegram
+# Chat between landing page visitors and the owner via Telegram
 
-## 1. Назначение и границы
+## 1. Purpose and scope
 
-Бэкенд персонального лендинга обеспечивает двустороннюю текстовую переписку. Посетитель пишет на сайте, владелец читает сообщения и отвечает в закрытой Telegram-супергруппе. Каждому диалогу соответствует отдельная тема группы. Интерфейс чата реализует разработчик лендинга.
+The backend for a personal landing page supports two-way text messaging. The visitor writes on the site, and the owner reads and replies in a private Telegram supergroup. Each conversation has its own topic in the group. The landing page developer implements the chat interface.
 
-Основной критерий готовности — посетитель может отправить сообщение, закрыть вкладку, получить ответ владельца в своё отсутствие и увидеть всю переписку после возвращения в том же браузере.
+The main acceptance criterion is that a visitor can send a message, close the tab, receive the owner's reply while away, and see the full conversation when they return in the same browser.
 
-## 2. Сценарии и правила переписки
+## 2. Messaging scenarios and rules
 
-| Событие | Ожидаемое поведение |
+| Event | Expected behavior |
 | --- | --- |
-| Первое сообщение | API принимает имя, email и текст. Имя и текст обязательны. Для email достаточно проверки формата. После проверок бэкенд сохраняет сообщение и организует доставку в новую тему. Владелец видит имя и обратный адрес посетителя. |
-| Повторное обращение | По защищённой cookie того же браузера API находит диалог. Следующие сообщения поступают в ту же тему, в том числе после закрытия вкладки. |
-| Ответ владельца | Владелец использует «Ответить» на сообщение в нужной теме. Бэкенд проверяет отправителя и группу, по идентификатору темы находит диалог и сохраняет ответ для посетителя. Обычные сообщения в теме без Reply остаются заметками в Telegram и не видны посетителю. |
-| Два посетителя пишут одновременно | У каждого своя тема и своя история, в том числе при совпадении имён или введённых email. Чтение и отправка через API доступны только в диалоге собственной сессии. |
-| Возврат на сайт | С действующей cookie посетитель получает историю в хронологическом порядке. После очистки cookie следующее обращение начинает новый диалог. Знание email не даёт доступа к прежней истории. |
-| Удаление | Команду `/delete` обрабатывают только от владельца и только в теме соответствующего диалога. Бэкенд удаляет локальную историю, имя, email и привязку сессии к диалогу, отменяет ожидающие отправки. Тему и её содержимое владелец удаляет в Telegram вручную. Позднее сообщение из старой темы не восстанавливает диалог. |
+| First message | The API accepts a name, email address, and message text. The name and text are required. The email address only needs a format check. Once validation passes, the backend saves the message and arranges delivery to a new topic. The owner sees the visitor's name and reply email address. |
+| Follow-up message | The API uses the secure cookie from the same browser to find the conversation. Subsequent messages go to the same topic, even after the visitor closes the tab. |
+| Owner reply | The owner uses Telegram's Reply action on a message in the relevant topic. The backend checks the sender and group, finds the conversation by topic ID, and saves the reply for the visitor. Messages sent in the topic without using Reply remain notes in Telegram and are not visible to the visitor. |
+| Two visitors message at the same time | Each visitor has a separate topic and history, even if they enter the same name or email address. The API only allows visitors to read and send messages in the conversation associated with their own session. |
+| Returning to the site | With a valid cookie, the visitor receives the history in chronological order. After the cookie is cleared, the next message starts a new conversation. Knowing the email address does not grant access to the previous history. |
+| Deletion | The backend handles the `/delete` command only when it comes from the owner in the topic for that conversation. The backend deletes the local history, name, email address, and session association, and cancels pending deliveries. The owner manually deletes the topic and its contents in Telegram. A later message from the old topic does not restore the conversation. |
 
-История хранится до ручного удаления владельцем. Оба направления поддерживают текст. Команда удаления и служебные события Telegram не попадают в историю как ответы владельца.
+History is retained until the owner manually deletes it. Both directions support text. The delete command and Telegram service events are not recorded in the history as owner replies.
 
-## 3. Архитектура и API
+## 3. Architecture and API
 
-### Структура проекта uv
+### uv project structure
 
-Приложение поставляется как один устанавливаемый Python-пакет с двумя точками входа для процессов API и воркера. Имя дистрибутива из `pyproject.toml` — `landing-chat`, имя пакета для импорта — `landing_chat`. Ниже приведена целевая структура. Верхняя строка обозначает корень существующего репозитория с `pyproject.toml`. Исходники размещаются непосредственно в его `src/landing_chat/`. [Структура проекта uv](https://docs.astral.sh/uv/concepts/projects/init/#applications)
+The application ships as a single installable Python package with two entry points: one for the API process and one for the worker. The distribution name in `pyproject.toml` is `landing-chat`; the import package is `landing_chat`. The target structure is shown below. The top line is the root of the existing repository containing `pyproject.toml`. Source files go directly under its `src/landing_chat/` directory. [uv project structure](https://docs.astral.sh/uv/concepts/projects/init/#applications)
 
 ```text
 landing-chat/
@@ -38,133 +38,133 @@ landing-chat/
 ├── src/
 │   └── landing_chat/
 │       ├── __init__.py
-│       ├── bootstrap.py        # Настройки, сборка зависимостей, фабрика create_app
-│       ├── run_worker.py       # Точка входа процесса worker
+│       ├── bootstrap.py        # Settings, dependency wiring, and the create_app factory
+│       ├── run_worker.py       # Worker process entry point
 │       ├── domain/
-│       │   ├── conversation.py # Диалог, сообщения и правила добавления в историю
-│       │   └── delivery.py     # Состояние и правила доставки исходящего сообщения
+│       │   ├── conversation.py # Conversation, messages, and rules for appending to history
+│       │   └── delivery.py     # Outbound message delivery state and rules
 │       ├── application/
-│       │   ├── conversations.py # Начало диалога, отправка, история, ответ и удаление
-│       │   ├── delivery.py      # Публикация outbox и выполнение задания доставки
-│       │   └── ports.py         # Контракты хранилища, транзакций и внешних сервисов
+│       │   ├── conversations.py # Start conversations, send messages, read history, reply, and delete
+│       │   ├── delivery.py      # Outbox publishing and delivery job execution
+│       │   └── ports.py         # Contracts for storage, transactions, and external services
 │       ├── entrypoints/
-│       │   ├── http.py         # Маршруты FastAPI, схемы запросов и ответов, cookie
-│       │   ├── telegram.py     # Приём обновлений и команды владельца
-│       │   └── amqp.py         # Приём задания и подтверждение обработки
+│       │   ├── http.py         # FastAPI routes, request and response schemas, and cookies
+│       │   ├── telegram.py     # Incoming updates and owner commands
+│       │   └── amqp.py         # Job receipt and acknowledgement
 │       └── infrastructure/
-│           ├── mongodb.py       # Коллекции, репозитории, транзакции, outbox и история
-│           ├── rabbitmq.py     # Очередь и публикация через aiormq
-│           ├── telegram.py     # Создание темы и отправка через Bot API
-│           └── captcha.py      # Клиент проверки CAPTCHA
+│           ├── mongodb.py       # Collections, repositories, transactions, outbox, and history
+│           ├── rabbitmq.py     # Queue and publishing via aiormq
+│           ├── telegram.py     # Topic creation and message delivery via the Bot API
+│           └── captcha.py      # CAPTCHA verification client
 └── tests/
-    ├── unit/                   # Домен и прикладные сценарии с подменой портов
-    ├── integration/            # HTTP, SQLite, MongoDB и RabbitMQ
-    └── e2e/                    # Изолированный Compose-стек и настоящий Telegram
+    ├── unit/                   # Domain and application use cases with test doubles for ports
+    ├── integration/            # HTTP, SQLite, MongoDB, and RabbitMQ
+    └── e2e/                    # Isolated Compose stack and live Telegram
 ```
 
-Подпакеты приложения содержат `__init__.py`. В `pyproject.toml` секция `[build-system]` задаёт backend сборки для пакета из `src/`. Локальная среда и Docker устанавливают пакет через `uv sync --locked`. Целевые команды запуска — `uv run uvicorn landing_chat.bootstrap:create_app --factory --host 0.0.0.0` для API и `uv run python -m landing_chat.run_worker` для воркера. Оба процесса используют один образ. Тесты импортируют `landing_chat` из установленного пакета.
+Application subpackages contain `__init__.py`. The `[build-system]` section of `pyproject.toml` defines the build backend for the package under `src/`. The local environment and Docker install the package with `uv sync --locked`. The target launch commands are `uv run uvicorn landing_chat.bootstrap:create_app --factory --host 0.0.0.0` for the API and `uv run python -m landing_chat.run_worker` for the worker. Both processes use the same image. Tests import `landing_chat` from the installed package.
 
-### Предметная модель (DDD)
+### Domain model (DDD)
 
-У приложения один ограниченный контекст (bounded context) — **переписка посетителя с владельцем**. HTTP-запрос, обновление Telegram и задание RabbitMQ используют разные форматы на входе, но обращаются к одной модели диалога.
+The application has one bounded context: **messaging between the visitor and the owner**. HTTP requests, Telegram updates, and RabbitMQ jobs use different input formats but all work with the same conversation model.
 
-| Понятие | Ответственность и инварианты |
+| Concept | Responsibilities and invariants |
 | --- | --- |
-| Диалог (`Conversation`) | Корень агрегата с собственным идентификатором. Объединяет контакт посетителя и его переписку. Через него добавляются сообщения и задаётся их порядок. У диалога может быть одна привязанная тема. Пока первое сообщение ожидает доставки, тема может ещё отсутствовать. |
-| Сообщение (`Message`) | Сущность с устойчивым идентификатором, текстом, автором и позицией в диалоге. Принадлежит одному диалогу. Повтор запроса посетителя с тем же ключом в рамках диалога сохраняет идентичность и позицию сообщения. |
-| Контакт посетителя (`VisitorContact`) | Объект-значение из имени и email. Два посетителя с одинаковыми контактами могут иметь разные диалоги. Доступ к истории определяется привязкой сессии. |
-| Доставка исходящего сообщения | Состояние связано с идентификатором сообщения посетителя. При подтверждённом результате повторная обработка пропускает отправку. Входящий ответ владельца сразу доступен в истории после фиксации в выбранном хранилище. |
+| Conversation (`Conversation`) | The aggregate root has its own ID and brings together the visitor's contact information and messages. Messages are added through the conversation, which determines their order. A conversation can have one associated topic. The topic may not exist yet while the first message is awaiting delivery. |
+| Message (`Message`) | An entity with a stable ID, text, author, and position in the conversation. It belongs to one conversation. Retrying a visitor request with the same key within the conversation preserves the message's identity and position. |
+| Visitor contact (`VisitorContact`) | A value object containing a name and email address. Two visitors with identical contact information can have different conversations. Access to history is determined by the session association. |
+| Outbound message delivery | The delivery state is tied to the visitor's message ID. If delivery has already been confirmed, reprocessing skips sending. An incoming reply from the owner is available in history as soon as it is committed to the selected store. |
 
-Для добавления сообщения репозиторий загружает состояние диалога, необходимое для проверки правил. Позиция сообщения выделяется атомарно при сохранении. История может расти до ручного удаления, поэтому запрос истории читает записи порциями по диалогу и позиции.
+To add a message, the repository loads the conversation state needed to enforce its rules. The message position is assigned atomically when the message is saved. History can grow until it is manually deleted, so history queries read records in batches by conversation and position.
 
-### Слои и границы транзакций
+### Layers and transaction boundaries
 
-| Слой | Что ему принадлежит |
+| Layer | Responsibilities |
 | --- | --- |
-| `domain` | Предметные типы и их поведение. Зависимости ограничены стандартной библиотекой Python. Правила добавления сообщений и переходов состояния доставки проверяются обычными вызовами доменных методов в `pytest`. |
-| `application` | Сценарии работают с доменом и задают порты для внешних операций. Например, сценарий отправки проверяет сессию, применяет лимиты и решение по CAPTCHA, вызывает метод диалога и определяет границу транзакции. |
-| `entrypoints` | Входные адаптеры переводят данные HTTP, Telegram и AMQP в вызовы сценариев. Здесь HTTP-ошибка, позиция long polling и AMQP-подтверждение получают смысл, соответствующий результату сценария. |
-| `infrastructure` | Реализации портов для MongoDB, SQLite, RabbitMQ, Telegram и CAPTCHA. Репозитории преобразуют записи выбранной базы в предметные типы. Запросы к базе, сетевые клиенты и форматы провайдеров остаются в адаптерах. |
+| `domain` | Domain types and behavior. Dependencies are limited to the Python standard library. Rules for adding messages and transitioning delivery state are tested by calling domain methods directly in `pytest`. |
+| `application` | Use cases work with the domain and define ports for external operations. For example, the send use case checks the session, enforces limits and the CAPTCHA decision, calls a conversation method, and defines the transaction boundary. |
+| `entrypoints` | Inbound adapters translate HTTP, Telegram, and AMQP data into use case calls. They map the use case outcome to the appropriate HTTP error, long polling offset, or AMQP acknowledgement. |
+| `infrastructure` | Port implementations for MongoDB, SQLite, RabbitMQ, Telegram, and CAPTCHA. Repositories map records from the selected database to domain types. Database queries, network clients, and provider-specific formats stay in the adapters. |
 
-Направление зависимостей при импорте — от адаптеров к `application`, затем к `domain`. Конкретные реализации выбирает `bootstrap.py` при старте каждого процесса. Это позволяет тестировать один сценарий с тестовым репозиторием и с каждым поддерживаемым хранилищем.
+Import dependencies point from the adapters to `application`, then to `domain`. `bootstrap.py` selects the concrete implementations when each process starts. This makes it possible to test the same use case with a test repository and with each supported store.
 
-- **Отправка с лендинга.** HTTP-адаптер вызывает сценарий отправки. Репозиторий и outbox используют одну единицу работы (Unit of Work) и одну транзакцию выбранного хранилища. Публикация в RabbitMQ и вызов Telegram идут после фиксации транзакции. AMQP-адаптер подтверждает задание после сохранения результата обработки.
-- **Ответ владельца.** Telegram-адаптер передаёт прикладному слою идентификатор обновления, отправителя, группу, тему, текст и признак явного Reply. Ссылка на служебное сообщение создания темы сама по себе не считается Reply. Сценарий проверяет право владельца на ответ, находит диалог и атомарно сохраняет сообщение и отметку обработки обновления. После фиксации адаптер продвигает позицию long polling.
-- **Удаление.** В рамках одной единицы работы сценарий удаляет диалог с его историей, привязками и локальными заданиями. Обработчик ранее опубликованного задания проверяет существование сообщения перед отправкой.
+- **Sending from the landing page.** The HTTP adapter calls the send use case. The repository and outbox share one Unit of Work and one transaction in the selected store. Publishing to RabbitMQ and calling Telegram happen after the transaction commits. The AMQP adapter acknowledges the job after the processing result is saved.
+- **Owner reply.** The Telegram adapter passes the update ID, sender, group, topic, text, and whether the message is an explicit Reply to the application layer. A reference to the topic creation service message does not itself count as a Reply. The use case checks that the owner is authorized to reply, finds the conversation, and atomically saves the message and records the update as processed. After the commit, the adapter advances the long polling offset.
+- **Deletion.** In one Unit of Work, the use case deletes the conversation, its history, its associations, and its local jobs. The handler for a previously published job checks that the message still exists before sending.
 
-### Переход от текущих модулей
+### Transition from the current modules
 
-Сейчас HTTP-приложение находится в корневом `main.py`, хранилище и настройки — в `storage.py`, обработка Telegram и RabbitMQ — в `worker.py`. При переходе на целевую структуру маршруты переходят в `entrypoints/http.py`, запросы к БД — в `infrastructure/mongodb.py`, правила диалога — в `domain`, а координация операций — в `application`. Сборка зависимостей заменяет прямое создание хранилища и клиентов внутри обработчиков. Dockerfile и команды Compose переключаются на пакетные точки входа в том же изменении. Проверки распределены по каталогам `tests/`; живой тест запускается отдельно по пути `tests/e2e/live_check.py`.
+The HTTP application currently lives in `main.py` at the repository root, storage and settings are in `storage.py`, and Telegram and RabbitMQ handling is in `worker.py`. In the target structure, routes move to `entrypoints/http.py`, database queries to `infrastructure/mongodb.py`, conversation rules to `domain`, and operation coordination to `application`. Dependency wiring replaces the direct creation of storage and clients inside handlers. The Dockerfile and Compose commands switch to the package entry points in the same change. Tests are organized under `tests/`; the live test runs separately at `tests/e2e/live_check.py`.
 
-### Сервисы
+### Services
 
-Базовый Docker Compose запускает четыре сервиса на одном хосте. В режиме SQLite запускаются только `api`, `worker` и `rabbitmq`.
+The base Docker Compose configuration runs four services on one host. In SQLite mode, only `api`, `worker`, and `rabbitmq` run.
 
-| Сервис | Ответственность |
+| Service | Responsibilities |
 | --- | --- |
-| `api` | Один экземпляр FastAPI под доменом лендинга. Проверяет запросы, сохраняет сообщения в выбранной базе и отдаёт историю браузеру. |
-| `worker` | Публикует задания доставки в RabbitMQ и обрабатывает очередь через `aiormq`. Отдельной задачей получает ответы владельца через Telegram long polling и записывает их прямо в выбранную базу. Опрос Telegram и обработка входящих ответов продолжаются при недоступности брокера. |
-| `mongodb` | В режиме MongoDB одноузловой replica set хранит состояние в постоянном томе и поддерживает транзакции. |
-| `rabbitmq` | Хранит очередь доставки сообщений с лендинга в Telegram. Доступен воркеру во внутренней сети Compose. |
+| `api` | A single FastAPI instance under the landing page's domain. It validates requests, saves messages to the selected database, and returns history to the browser. |
+| `worker` | Publishes delivery jobs to RabbitMQ and processes the queue via `aiormq`. A separate task receives owner replies through Telegram long polling and writes them directly to the selected database. Telegram polling and incoming reply processing continue when the broker is unavailable. |
+| `mongodb` | In MongoDB mode, a single-node replica set stores state in a persistent volume and supports transactions. |
+| `rabbitmq` | Holds the delivery queue for messages from the landing page to Telegram. The worker can reach it over the internal Compose network. |
 
-В режиме MongoDB API и воркер подключаются к MongoDB по внутренней сети Compose. В режиме SQLite оба открывают один локальный файл в постоянном томе `sqlite`. SQLite работает только на одной машине; использовать NFS и другие общие сетевые файловые системы нельзя. RabbitMQ нужен в обоих режимах, механизм outbox не меняется. У каждого режима свой том брокера, чтобы очередь не содержала задания от другой базы. Для создания тем владелец включает темы в супергруппе и назначает бота администратором с правом управления темами. [Telegram Bot API](https://core.telegram.org/bots/api#createforumtopic)
+In MongoDB mode, the API and worker connect to MongoDB over the internal Compose network. In SQLite mode, both open the same local file in the persistent `sqlite` volume. SQLite runs on one machine only; do not use NFS or other shared network file systems. Both modes require RabbitMQ and use the same outbox mechanism. Each mode has its own broker volume so that the queue does not contain jobs from the other database. To enable topic creation, the owner enables topics in the supergroup and makes the bot an administrator with permission to manage topics. [Telegram Bot API](https://core.telegram.org/bots/api#createforumtopic)
 
-Бэкенд хранит связь между сессией браузера, диалогом и парой идентификаторов группы и темы Telegram. У сообщения сохраняются диалог, направление, текст, порядок и, для исходящего сообщения в Telegram, состояние доставки. Это позволяет отдать историю с сайта и продолжить ожидающие отправки после перезапуска контейнера.
+The backend stores the association between the browser session, the conversation, and the pair of Telegram group and topic IDs. Each message stores its conversation, direction, text, and position, plus a delivery state for messages outbound to Telegram. This lets the backend serve history to the site and resume pending deliveries after a container restart.
 
-### Доставка с лендинга в Telegram
+### Delivery from the landing page to Telegram
 
-1. API одной транзакцией сохраняет текст и задание на публикацию (transactional outbox). После фиксации возвращает «ожидает доставки», даже если RabbitMQ или Telegram временно недоступны. При ошибке записи API сообщает посетителю, что сообщение не принято.
-2. Воркер публикует идентификатор сообщения через `aiormq` в долговечную очередь как persistent-сообщение. Публикация считается завершённой после успешной маршрутизации и подтверждения брокера (publisher confirm). При сбое воркер повторяет публикацию с тем же идентификатором. Имя, email и текст хранятся в выбранной базе. [Подтверждения RabbitMQ](https://www.rabbitmq.com/docs/confirms) · [Документация aiormq](https://github.com/mosquito/aiormq)
-3. Получив задание, воркер проверяет диалог и состояние сообщения в выбранной базе. Задание для удалённого диалога или уже доставленного сообщения завершается без отправки. Для ожидающего сообщения воркер находит или создаёт тему и отправляет текст с сохранением порядка внутри диалога.
-4. После успешного ответа Telegram воркер фиксирует результат в выбранной базе и подтверждает обработку задания брокеру (consumer acknowledgement). При временной ошибке задание остаётся доступным для повтора с задержкой. Если Telegram выполнил запрос, а воркер потерял ответ или завершился до записи результата, повтор может создать дубликат в Telegram. В истории сайта сохраняется одна запись с исходным идентификатором.
+1. The API saves the text and the publishing job in one transaction (transactional outbox). After the transaction commits, it returns a pending delivery status, even if RabbitMQ or Telegram is temporarily unavailable. If the write fails, the API tells the visitor that the message was not accepted.
+2. The worker publishes the message ID via `aiormq` as a persistent message to a durable queue. Publishing is complete once the message has been routed successfully and the broker has acknowledged it (publisher confirm). If publishing fails, the worker retries with the same ID. The name, email address, and text are stored in the selected database. [RabbitMQ acknowledgements and confirms](https://www.rabbitmq.com/docs/confirms) · [aiormq documentation](https://github.com/mosquito/aiormq)
+3. When the worker receives a job, it checks the conversation and message state in the selected database. A job for a deleted conversation or an already delivered message completes without sending. For a pending message, the worker finds or creates the topic and sends the text, preserving the order within the conversation.
+4. After Telegram returns a successful response, the worker records the result in the selected database and acknowledges the job to the broker (consumer acknowledgement). If a temporary error occurs, the job remains available for a delayed retry. If Telegram processed the request but the worker lost the response or exited before saving the result, retrying may create a duplicate in Telegram. The site's history retains one record with the original ID.
 
-### Ответы владельца и API лендинга
+### Owner replies and the landing page API
 
-Воркер проверяет автора, группу и тему входящего сообщения. Ответ и идентификатор обновления Telegram сохраняются одной транзакцией до продвижения позиции long polling. Лендинг получает ответ при следующем запросе истории. В штатном режиме весь путь от ответа владельца до его показа занимает до пяти секунд.
+The worker checks the sender, group, and topic of the incoming message. The reply and the Telegram update ID are saved in one transaction before the long polling offset advances. The landing page receives the reply on its next history request. Under normal conditions, it takes no more than five seconds from the owner's reply to its appearance on the site.
 
-Для разработчика лендинга API должен поддерживать три операции.
+The API must support three operations for the landing page developer.
 
-1. Начать диалог с именем, email и первым текстом. Ответ сообщает, принято ли сообщение, нужна ли CAPTCHA или какие данные требуется исправить.
-2. Добавить текст в текущий диалог. После сохранения посетитель может закрыть вкладку. При временной недоступности Telegram API возвращает состояние «ожидает доставки», а бэкенд повторяет отправку самостоятельно, включая случай, когда ещё не удалось создать тему.
-3. Получить свою историю и запросить сообщения, появившиеся после последнего полученного. В штатном режиме ответ владельца должен появиться в открытом чате в течение пяти секунд. При реализации учитывается общая задержка получения обновления от Telegram и опроса API лендингом.
+1. Start a conversation with a name, email address, and first message. The response indicates whether the message was accepted, whether CAPTCHA is required, or which fields need correction.
+2. Add text to the current conversation. Once the message is saved, the visitor can close the tab. If Telegram is temporarily unavailable, the API returns a pending delivery status and the backend retries on its own, including when it has not yet been able to create the topic.
+3. Retrieve the visitor's own history and request messages added since the last message received. Under normal conditions, the owner's reply must appear in the open chat within five seconds. The implementation must account for the combined delay of receiving updates from Telegram and the landing page polling the API.
 
-Повтор браузерного запроса после обрыва соединения должен относиться к тому же логическому сообщению. Повтор входящего обновления Telegram также не должен добавлять вторую запись в историю. При разработке нужно документировать маршруты, поля, состояния доставки и ошибки для интеграции лендинга.
+A browser request retried after a lost connection must refer to the same logical message. Reprocessing an incoming Telegram update must not add a second history entry either. As part of implementation, document the routes, fields, delivery states, and errors for landing page integration.
 
-## 4. Защита от спама и доступ к данным
+## 4. Spam prevention and data access
 
-Перед созданием темы бэкенд проверяет поля и применяет лимиты по IP и браузерной сессии. При подозрительной активности API сообщает лендингу, что требуется CAPTCHA. Создание темы и отправка разрешаются после успешной серверной проверки CAPTCHA и при соблюдении лимитов. Обычный посетитель может начать переписку без CAPTCHA.
+Before creating a topic, the backend validates the fields and enforces rate limits by IP address and browser session. When it detects suspicious activity, the API tells the landing page that CAPTCHA is required. Topic creation and sending are allowed once server-side CAPTCHA verification succeeds and the request is within the rate limits. A typical visitor can start a conversation without CAPTCHA.
 
-Владелец определяется по настроенному Telegram ID. Текст из другой группы, неизвестной темы или от другого отправителя не может попасть посетителю. Операции чтения истории и отправки привязаны к сессии браузера. Срок хранения истории на сервере не зависит от того, сохранилась ли cookie у посетителя.
+The configured Telegram ID identifies the owner. Text from another group, an unknown topic, or a different sender cannot reach the visitor. Reading history and sending messages are tied to the browser session. Server-side retention does not depend on whether the visitor still has the cookie.
 
-## 5. Среда и конфигурация
+## 5. Environment and configuration
 
-Используются Python 3.14, uv, актуальная на момент реализации версия FastAPI, Pydantic, pydantic-settings, pytest, pytest-asyncio, httpx2 для HTTP-тестов, RabbitMQ, клиент AMQP `aiormq` и библиотека для Telegram. Версии Python-зависимостей фиксируются в lock-файле. Локальный запуск и интеграционные проверки используют сервисы из `compose.yaml`.
+The project uses Python 3.14, uv, the version of FastAPI current at implementation time, Pydantic, pydantic-settings, pytest, pytest-asyncio, httpx2 for HTTP tests, RabbitMQ, the `aiormq` AMQP client, and a Telegram library. Python dependency versions are pinned in the lockfile. Local runs and integration checks use the services in `compose.yaml`.
 
-Настройки и секреты передаются через переменные окружения. Приложение, тесты и инструкции запуска не должны читать или автоматически загружать `.env`. Перед вызовами Docker Compose в PowerShell задаётся `$env:COMPOSE_DISABLE_ENV_FILE = '1'`, чтобы отключить чтение файла самим Compose. Требование установить `envskill` снято. [Переменные окружения Docker Compose](https://docs.docker.com/compose/how-tos/environment-variables/envvars/#compose_disable_env_file)
+Settings and secrets are supplied through environment variables. The application, tests, and startup instructions must not read or automatically load `.env`. Before invoking Docker Compose in PowerShell, set `$env:COMPOSE_DISABLE_ENV_FILE = '1'` to prevent Compose itself from reading the file. Installing `envskill` is no longer required. [Docker Compose environment variables](https://docs.docker.com/compose/how-tos/environment-variables/envvars/#compose_disable_env_file)
 
-`CHAT_STORAGE` выбирает хранилище: `mongo` (по умолчанию) или `sqlite`. Для MongoDB задают `CHAT_MONGO_URI` доступного replica set. Для SQLite `CHAT_SQLITE_PATH` по умолчанию равен `chat.sqlite` относительно рабочего каталога; рекомендуется один абсолютный путь для API и воркера.
+`CHAT_STORAGE` selects the storage backend: `mongo` (the default) or `sqlite`. For MongoDB, set `CHAT_MONGO_URI` to a reachable replica set. For SQLite, `CHAT_SQLITE_PATH` defaults to `chat.sqlite` relative to the working directory; use the same absolute path for the API and the worker where possible.
 
-Перед запуском и всеми следующими командами Compose обязательна переменная `COMPOSE_DISABLE_ENV_FILE=1`. Команды запуска:
+Set `COMPOSE_DISABLE_ENV_FILE=1` before startup and keep it set for all subsequent Compose commands. Start the services with:
 
 - MongoDB: `docker compose up -d --build`.
-- SQLite: `docker compose -f compose.yaml -f compose.sqlite.yaml up -d --build`. Рекомендуется Compose v2.28.1 или новее с поддержкой `!reset` для `depends_on`. Без профиля `mongo` MongoDB не запускается. Override устанавливает `CHAT_STORAGE=sqlite`, `CHAT_SQLITE_PATH=/data/chat.sqlite` и монтирует общий локальный том `sqlite` обоим процессам. SQLite-вариант не публикует порт RabbitMQ на хост.
+- SQLite: `docker compose -f compose.yaml -f compose.sqlite.yaml up -d --build`. Compose v2.28.1 or later is recommended for `!reset` support in `depends_on`. Without the `mongo` profile, MongoDB does not start. The override sets `CHAT_STORAGE=sqlite` and `CHAT_SQLITE_PATH=/data/chat.sqlite` and mounts the shared local `sqlite` volume for both processes. The SQLite variant does not publish the RabbitMQ port to the host.
 
-Для дальнейших команд Compose в режиме SQLite передают те же два `-f` в том же порядке и сохраняют имя проекта. Смена режима не переносит данные. Для совместимой SQLite-базы остаётся отдельный офлайн-импорт в пустую MongoDB, описанный в [README](../README.md#mongodb-и-переход-с-sqlite).
+For subsequent Compose commands in SQLite mode, pass the same two `-f` options in the same order and keep the same project name. Switching modes does not move data. For a compatible SQLite database, a separate offline import into an empty MongoDB database is available, as described in the [README](../README.md#mongodb-and-migration-from-sqlite).
 
-## 6. Приёмка
+## 6. Acceptance criteria
 
-| Проверка | Что подтверждает |
+| Check | What it verifies |
 | --- | --- |
-| Установка и точки входа | В чистом окружении после `uv sync --locked` импортируется `landing_chat`. Сервисы Compose запускают API и воркер из установленного пакета. Модульные тесты домена и прикладных сценариев выполняются с тестовыми реализациями портов в памяти. |
-| Линтинг и форматирование Ruff | Из корня проекта `ruff check src tests` и `ruff format --check src tests` завершаются с кодом 0. До приёмки все замечания линтера и форматирования устраняют в исходниках и тестах, затем повторно запускают обе проверки. |
-| Локальные тесты на pytest | `uv run --locked pytest -q --tb=short` запускает модульные тесты и интеграционные тесты SQLite. Те же HTTP-сценарии на MongoDB выполняются при наличии `CHAT_TEST_MONGO_URI`. Проверки RabbitMQ и живого Telegram запускаются отдельно. Покрыты согласованные сценарии успеха и отказа. В том числе обязательные поля и формат email, лимиты и CAPTCHA, изоляция сессий, маршрутизация ответов, повтор событий, сбой Telegram и удаление с ожидающей отправкой. Числовой порог покрытия не задаётся. |
-| Запуск и перезапуск Compose | Оба варианта запускают API, воркер и RabbitMQ с переданными настройками. В SQLite-варианте без профиля `mongo` нет сервиса MongoDB, а API и воркер используют общий локальный файл. При пересоздании сервисов с прежними томами история сохраняется, очередь и обработка ожидающих отправок восстанавливаются. |
-| Сбой и восстановление RabbitMQ | В тестовом стеке остановить брокер, принять новое сообщение и проверить состояние «ожидает доставки». Пока брокер остановлен, ответ владельца в существующей теме доступен через API. После запуска брокера новое сообщение доставляется в правильную тему без повторного запроса посетителя. |
-| Повторная выдача задания | Через настоящий RabbitMQ повторно выдать воркеру задание с тем же идентификатором после сохранения успешного результата. Воркер подтверждает его без второй отправки. Отдельно проверить задание, которое осталось в очереди после удаления диалога. |
-| Автоматический тест с настоящим Telegram | Тест отправляет уникальный текст через API с сессией посетителя. Отдельный тестовый Telegram-аккаунт, назначенный владельцем в тестовой конфигурации, находит его в теме закрытой тестовой группы, пишет обычную заметку и отправляет явный Reply. Тест запрашивает историю той же сессии и проверяет порядок сообщений, отсутствие заметки и появление ответа в пределах согласованной задержки. |
+| Installation and entry points | In a clean environment, `landing_chat` can be imported after `uv sync --locked`. Compose services launch the API and worker from the installed package. Domain and application use case unit tests run with in-memory test implementations of the ports. |
+| Ruff linting and formatting | From the project root, `ruff check src tests` and `ruff format --check src tests` exit with status 0. Before acceptance, fix all lint and formatting issues in source files and tests, then rerun both checks. |
+| Local pytest suite | `uv run --locked pytest -q --tb=short` runs the unit tests and SQLite integration tests. The same HTTP scenarios run against MongoDB when `CHAT_TEST_MONGO_URI` is set. RabbitMQ and live Telegram checks run separately. The agreed success and failure scenarios are covered, including required fields and email format, rate limits and CAPTCHA, session isolation, reply routing, repeated events, Telegram failures, and deletion with a pending delivery. No numerical coverage threshold is specified. |
+| Compose startup and restart | Both variants start the API, worker, and RabbitMQ with the supplied settings. In the SQLite variant without the `mongo` profile, MongoDB does not run, and the API and worker use a shared local file. Recreating services with the existing volumes preserves history and restores the queue and pending delivery processing. |
+| RabbitMQ outage and recovery | In the test stack, stop the broker, accept a new message, and verify that delivery is pending. While the broker is down, an owner reply in an existing topic is available through the API. After the broker restarts, the new message is delivered to the correct topic without the visitor resubmitting it. |
+| Job redelivery | Using a real RabbitMQ broker, redeliver a job with the same ID to the worker after the successful delivery has been recorded. The worker acknowledges it without sending the message again. Separately, check a job that remains in the queue after its conversation is deleted. |
+| Automated test with live Telegram | The test sends unique text through the API using a visitor session. A separate test Telegram account configured as the owner finds the message in a topic in the private test group, posts a regular note, and sends an explicit Reply. The test requests history for the same session and verifies the message order, that the note is absent, and that the reply appears within the agreed time limit. |
 
-Для живого теста заранее готовятся тестовый бот с нужными правами, закрытая группа с темами и авторизованная клиентская сессия отдельного тестового аккаунта. После этой подготовки прогон выполняется без ручной отправки сообщений. Локальные тесты должны запускаться отдельно.
+For the live test, set up a test bot with the required permissions, a private group with topics enabled, and an authorized client session for a separate test account. After setup, the test runs without anyone sending messages manually. Local tests must be runnable separately.
 
-## 7. Решения на этапе реализации
+## 7. Implementation decisions
 
-Выбор Telegram-библиотек для бота и тестового аккаунта, провайдера CAPTCHA, числовых лимитов, интервалов повторной доставки, названий тем и конкретных маршрутов API делегирован разработчику в рамках описанного поведения.
+The developer chooses the Telegram libraries for the bot and test account, the CAPTCHA provider, numerical limits, retry intervals, topic names, and specific API routes, within the behavior described above.
