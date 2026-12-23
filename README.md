@@ -53,7 +53,15 @@ docker compose -p landing-chat-broker run --rm --no-deps --build -T -v "${PWD}/t
 
 ## Landing page integration
 
-Before enabling the form, wait for the first same-origin `GET /api/messages` request to complete. The response sets an HttpOnly cookie that lasts one year. An empty array means the visitor can start a conversation. If several new tabs initialize at the same time, serialize the initial GET requests in the browser.
+Prefer serving the API under the landing page origin using `/api/*`. If the landing page and API use different origins on the same site, set `CORS_ALLOWED_HOSTS` on the API to a semicolon-separated list of exact landing page hosts or origins:
+
+```sh
+export CORS_ALLOWED_HOSTS='example.com;www.example.com;http://localhost:5173'
+```
+
+A bare host assumes HTTPS. Include the scheme and any non-default port when needed. Wildcards, paths, and query strings are not accepted. An unset or empty list leaves CORS disabled. For cross-origin calls, use `credentials: "include"` on every request. `SameSite=Strict` still applies: a landing page on a different site should proxy `/api/*` through its own origin rather than rely on CORS alone.
+
+Before enabling the form, wait for the first `GET /api/messages` request to complete. The response sets an HttpOnly cookie that lasts one year. An empty array means the visitor can start a conversation. If several new tabs initialize at the same time, serialize the initial GET requests in the browser.
 
 | Route | Request | Success response |
 | --- | --- | --- |
