@@ -10,6 +10,7 @@ services:
       CHAT_MONGO_URI: mongodb://mongodb:27017/landing_chat?replicaSet=rs0
       CHAT_SECURE_COOKIE: ${CHAT_SECURE_COOKIE:-true}
       CHAT_CAPTCHA_SECRET: ${CHAT_CAPTCHA_SECRET:-}
+      CORS_ALLOWED_HOSTS: "${CORS_ALLOWED_HOSTS:-}"
   worker:
     build: .
     restart: unless-stopped

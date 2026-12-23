@@ -2,10 +2,10 @@ import asyncio
 import logging
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from telegram import Bot
 
 from .application.conversations import Conversations, OwnerUpdates
@@ -31,9 +31,35 @@ class Settings(BaseSettings):
     sqlite_path: Path = Path("chat.sqlite")
     secure_cookie: bool = True
     captcha_secret: SecretStr = SecretStr("")
+    cors_allowed_origins: Annotated[tuple[str, ...], NoDecode] = Field(
+        default=(), validation_alias="CORS_ALLOWED_HOSTS"
+    )
 
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+
+    @field_validator("cors_allowed_origins", mode="before")
+    @classmethod
+    def parse_cors_hosts(cls, value: str | tuple[str, ...]) -> tuple[str, ...]:
+        entries = value.split(";") if isinstance(value, str) else value
+        origins = []
+        for entry in entries:
+            entry = entry.strip()
+            if not entry:
+                continue
+            if "*" in entry or any(char.isspace() for char in entry):
+                raise ValueError("CORS_ALLOWED_HOSTS requires exact hosts or origins")
+            origin = AnyHttpUrl(entry if "://" in entry else f"https://{entry}")
+            if (
+                origin.path not in (None, "/")
+                or origin.query is not None
+                or origin.fragment is not None
+                or origin.username is not None
+                or origin.password is not None
+            ):
+                raise ValueError("CORS_ALLOWED_HOSTS requires hosts or HTTP(S) origins")
+            origins.append(str(origin).removesuffix("/"))
+        return tuple(origins)
 
 
 class WorkerSettings(Settings):
@@ -56,7 +82,11 @@ def create_app(settings: Settings | None = None):
         store, Turnstile(settings.captcha_secret.get_secret_value())
     )
     return http_application(
-        conversations, settings.secure_cookie, store.initialize, store.close
+        conversations,
+        settings.secure_cookie,
+        store.initialize,
+        store.close,
+        cors_allowed_origins=settings.cors_allowed_origins,
     )
 
 

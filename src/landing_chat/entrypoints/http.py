@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -37,7 +38,14 @@ class HistoryEntry(BaseModel):
     status: Literal["pending", "delivered"] | None
 
 
-def http_application(conversations, secure_cookie, initialize, close):
+def http_application(
+    conversations,
+    secure_cookie,
+    initialize,
+    close,
+    *,
+    cors_allowed_origins: tuple[str, ...] = (),
+):
 
     @asynccontextmanager
     async def lifespan(app):
@@ -48,6 +56,15 @@ def http_application(conversations, secure_cookie, initialize, close):
             close()
 
     app = FastAPI(lifespan=lifespan)
+    if cors_allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_allowed_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+            expose_headers=["Retry-After"],
+        )
     cookie = "__Host-chat" if secure_cookie else "chat"
 
     @app.middleware("http")
