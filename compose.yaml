@@ -29,8 +29,6 @@ services:
     restart: unless-stopped
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     volumes: ["mongodb:/data/db"]
-    ports:
-      - "27017:27017"
     healthcheck:
       test:
         - CMD
@@ -45,8 +43,6 @@ services:
     image: rabbitmq:4
     restart: unless-stopped
     volumes: ["broker:/var/lib/rabbitmq"]
-    ports:
-      - "5672:5672"
     environment:
       RABBITMQ_DEFAULT_USER: chat
       RABBITMQ_DEFAULT_PASS: ${CHAT_RMQ_PASSWORD:?required}
